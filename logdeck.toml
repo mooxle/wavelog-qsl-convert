@@ -51,6 +51,16 @@ invert = true
 default = true
 
 [[param]]
+id = "std_setup"
+label = "Standard-Setup ohne Nachfrage übernehmen"
+label_en = "Use default setup without asking"
+type = "bool"
+flag = "--std-setup"
+default = false
+help = "std_rig und std_antenna aus ~/.wavelog.conf für QSOs ohne [rig] bzw. [antenna] im Kommentar. Aus: es wird nachgefragt."
+help_en = "std_rig and std_antenna from ~/.wavelog.conf for QSOs without [rig] or [antenna] in the comment. Off: you are asked."
+
+[[param]]
 id = "pdf"
 label = "Druckfertiges PDF (140 × 90 mm)"
 label_en = "Print-ready PDF (140 × 90 mm)"

@@ -24,6 +24,8 @@ Transformationen:
   - COMMENT         →  ANTENNE / RIG / SETUP ("Rig · Antenne") / BEMERKUNG
                        ("[antenna] … [rig] …" wird aus dem Kommentar gelöst,
                         der Rest bleibt in BEMERKUNG)
+  - std_rig / std_antenna aus ~/.wavelog.conf, Abschnitt [wavelog]  →  RIG / ANTENNE, wenn der
+                        Kommentar keine eigene Angabe hat (auf Nachfrage bzw. mit --std-setup)
 
 Eingabe: Wavelog-QSL-Export als CSV oder ADIF (.adi/.adif).
 
@@ -53,9 +55,11 @@ Verwendung:
                                     [--no-qrz] [--umschlaege DATEI] [--qrz-delay SEK]
                                     [--aufgabe alles|karten|umschlaege] [--pdf [DATEI]]
                                     [--karte blanko|vordruck] [--drucken] [--station DATEI]
+                                    [--std-setup | --no-std-setup]
 """
 
 import argparse
+import configparser
 import csv
 import getpass
 import json
@@ -74,6 +78,8 @@ import logdeck as ld  # Anzeige in LogDeck; im Terminal ohne Wirkung
 
 POTA_API = "https://api.pota.app/park/{}"
 POTA_SLOTS = 4      # Anzahl fester Spalten POTA_1 … POTA_n (muss zur Word-Vorlage passen)
+
+WAVELOG_CONF = Path("~/.wavelog.conf").expanduser()
 
 
 def freq_mhz(hz_str: str) -> str:
@@ -348,6 +354,47 @@ def split_comment(comment: str):
     rest = parts[0].strip()
     found = {tag.lower(): val.strip() for tag, val in zip(parts[1::2], parts[2::2])}
     return rest, found.get("antenna", ""), found.get("rig", "")
+
+
+def load_std_setup() -> tuple:
+    """(std_rig, std_antenna) aus ~/.wavelog.conf, Abschnitt [wavelog]; fehlende Werte sind leer."""
+    cp = configparser.ConfigParser(interpolation=None)
+    try:
+        cp.read(WAVELOG_CONF, encoding="utf-8")
+    except (OSError, ValueError, configparser.Error) as e:
+        # Fehlertext nicht ausgeben: er kann Zeilen der Datei enthalten (API-Keys)
+        msg = f"{WAVELOG_CONF} nicht lesbar ({type(e).__name__}) – ohne Standard-Setup"
+        print(f"  ! {msg}", file=sys.stderr)
+        ld.note(msg, "warn")
+        return "", ""
+    return tuple(cp.get("wavelog", key, fallback="").strip() for key in ("std_rig", "std_antenna"))
+
+
+def choose_std_setup(rows: list, use=None) -> tuple:
+    """
+    Standard-Rig und -Antenne für QSOs ohne eigene Angabe im Kommentar. use: True = übernehmen,
+    False = nicht übernehmen, None = nachfragen (ohne interaktives Terminal: nicht übernehmen).
+    """
+    if use is False:
+        return "", ""
+    rig, antenne = load_std_setup()
+    tags = [split_comment(r.get("COMMENT", "").strip()) for r in rows]
+    # nur anbieten, was mindestens einem QSO fehlt
+    rig = rig if any(not t[2] for t in tags) else ""
+    antenne = antenne if any(not t[1] for t in tags) else ""
+    if not (rig or antenne):
+        if use:
+            print("  Standard-Setup: nichts zu ergänzen (std_rig / std_antenna in ~/.wavelog.conf)")
+            ld.note("Standard-Setup: nichts zu ergänzen (std_rig / std_antenna in ~/.wavelog.conf).", "info")
+        return "", ""
+    text = ", ".join(x for x in (rig and f"Rig „{rig}“", antenne and f"Antenne „{antenne}“") if x)
+    if use is None:
+        if not (ld.active() or sys.stdin.isatty()):
+            print(f"  ! Standard-Setup nicht übernommen ({text}) – dafür --std-setup angeben")
+            ld.note("Standard-Setup nicht übernommen.", "warn")
+            return "", ""
+        use = ld.confirm(f"Standard-Setup bei QSOs ohne eigene Angabe verwenden? {text}", default=True)
+    return (rig, antenne) if use else ("", "")
 
 
 def fmt_power(pwr: str) -> str:
@@ -792,12 +839,13 @@ def convert(input_path: str, output_path: str, lookup_pota: bool = True,
             pota_slots: int = POTA_SLOTS, umschlaege_path: str | None = None, aufgabe: str = "alles",
             qrz_delay: float = 1.0,
             pdf_path: str | None = None, station_path: str | None = None, run_print: bool = False,
-            layout: str | None = None):
+            layout: str | None = None, use_std_setup: bool | None = None):
     rows = read_rows(input_path)
     ld.step(f"{Path(input_path).name} lesen", "ok", id="read", detail=f"{len(rows)} QSOs")
 
     # Bureau (DARC-Reihenfolge) → Direct → Rest, siehe sort_key
     rows.sort(key=sort_key)
+    std_rig, std_antenne = choose_std_setup(rows, use_std_setup)
 
     out_rows = []
     if lookup_pota:
@@ -829,6 +877,9 @@ def convert(input_path: str, output_path: str, lookup_pota: bool = True,
 
         # Kommentar → Bemerkung / Antenne / Rig
         bemerkung, antenne, rig = split_comment(r.get("COMMENT", "").strip())
+
+        antenne = antenne or std_antenne
+        rig = rig or std_rig
 
         # POTA
         pota_refs = split_pota_refs(r.get("MY_POTA_REF", ""))
@@ -988,6 +1039,11 @@ if __name__ == "__main__":
     ap.add_argument("--station", metavar="DATEI",
                     help="Stationsdaten für das PDF (Standard: ~/.config/wavelog-qsl-convert/qsl_station.ini, "
                          "sonst qsl_station.ini neben dem Script)")
+    std = ap.add_mutually_exclusive_group()
+    std.add_argument("--std-setup", dest="std_setup", action="store_const", const=True,
+                     help="std_rig / std_antenna aus ~/.wavelog.conf ohne Nachfrage übernehmen")
+    std.add_argument("--no-std-setup", dest="std_setup", action="store_const", const=False,
+                     help="Standard-Setup nicht verwenden und nicht nachfragen")
     args = ap.parse_args()
     out = args.output or str(Path(args.input).stem + "_seriendruck.csv")
     if args.drucken and args.pdf is None:
@@ -998,4 +1054,4 @@ if __name__ == "__main__":
     umschlaege = None if args.no_qrz or args.aufgabe == "karten" else (args.umschlaege or str(Path(args.input).stem + "_umschlaege.csv"))
     convert(args.input, out, lookup_pota=not args.no_pota, pota_slots=args.pota_slots,
             umschlaege_path=umschlaege, aufgabe=args.aufgabe, qrz_delay=args.qrz_delay, pdf_path=pdf, station_path=args.station,
-            run_print=args.drucken, layout=args.karte)
+            run_print=args.drucken, layout=args.karte, use_std_setup=args.std_setup)

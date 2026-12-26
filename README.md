@@ -140,6 +140,16 @@ Zwei Tags im Wavelog-Kommentar eines QSOs:
 
 Sie landen in den Spalten `ANTENNE`, `RIG` und `SETUP` (`Yaesu FT-891 · Vertical Dipole - 4m high`). Text vor dem ersten Tag bleibt als normale Bemerkung in `BEMERKUNG`.
 
+Wer meist mit derselben Ausrüstung funkt, trägt sie in `~/.wavelog.conf` ein:
+
+```ini
+[wavelog]
+std_rig = Yaesu FT-891
+std_antenna = Vertical Dipole - 4m high
+```
+
+Die Werte gelten nur für QSOs ohne eigene Angabe: Ein `[rig]` im Kommentar hat Vorrang vor `std_rig`, ein `[antenna]` vor `std_antenna`. Vor dem Übernehmen fragt das Script nach (Enter = ja). `--std-setup` übernimmt ohne Frage, `--no-std-setup` lässt die Werte ohne Frage weg. Läuft das Script weder in einem interaktiven Terminal noch in LogDeck, werden sie nur mit `--std-setup` verwendet.
+
 ### POTA
 
 - Mehrere Referenzen (`DE-0021,DE-0200`) sind möglich, Duplikate entfallen.
@@ -237,6 +247,7 @@ python3 qsl_convert.py <export.adi|export.csv> [ausgabe.csv] [optionen]
 | Option | Wirkung |
 |---|---|
 | `--no-pota` | Keine Parknamen bei der POTA-API abfragen |
+| `--std-setup` / `--no-std-setup` | `std_rig` und `std_antenna` aus `~/.wavelog.conf` ohne Nachfrage übernehmen bzw. nicht verwenden |
 | `--pota-slots N` | Anzahl der Spalten `POTA_n` (Standard 4; die Vorlage muss dazu passen) |
 | `--no-qrz` | Keine Umschlag-Adressen abfragen (bei `--aufgabe alles`) |
 | `--umschlaege DATEI` | Ausgabename für die Umschlag-CSV |
